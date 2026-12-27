@@ -1,0 +1,7 @@
+﻿# File: requirements.txt
+customtkinter>=6.0.0
+pillow>=13.0.0
+openpyxl>=3.1.0
+pypdfium2>=5.16.0
+python-docx>=1.2.0
+reportlab>=5.2.0
