@@ -1,12 +1,18 @@
 # File: app/ui/image_tab_parts/preview_panel.py
 from __future__ import annotations
+"""Panel preview gambar dengan checkerboard dan referensi CTkImage."""
 
 from collections.abc import Callable
 import customtkinter as ctk
 from PIL import Image
 
 from app.services.image_ops import make_checkerboard_preview
-from app.ui.theme_orange import style_checkbox
+from app.ui.theme_orange import (
+    CARD_BG,
+    SHELL_BG,
+    HAIRLINE_BORDER,
+    style_checkbox,
+)
 
 
 class PreviewPanel(ctk.CTkFrame):
@@ -17,10 +23,18 @@ class PreviewPanel(ctk.CTkFrame):
         master: ctk.CTkBaseClass,
         *,
         on_toggle_checker: Callable[[], None],
+        on_save: Callable[[], None] | None = None,
         max_size: tuple[int, int] = (720, 480),
     ) -> None:
-        super().__init__(master, corner_radius=12)
+        super().__init__(
+            master,
+            corner_radius=12,
+            fg_color=CARD_BG,
+            border_width=1,
+            border_color=HAIRLINE_BORDER,
+        )
         self._on_toggle_checker = on_toggle_checker
+        self._on_save = on_save
         self._max_size = max_size
         # Simpan referensi CTkImage agar tidak ter-garbage-collect dan bebas warning HighDPI.
         self._preview_ctk_img: ctk.CTkImage | None = None
@@ -44,10 +58,35 @@ class PreviewPanel(ctk.CTkFrame):
         self.meta_label = ctk.CTkLabel(header, text="", text_color="gray75")
         self.meta_label.pack(side="right")
 
+        actions = ctk.CTkFrame(header, fg_color="transparent")
+        actions.pack(side="right", padx=(8, 0))
+        from app.ui.theme_orange import style_secondary_button, style_primary_button
+        zoom_btn = ctk.CTkButton(
+            actions,
+            text="Zoom Fit",
+            width=90,
+            command=lambda: self.render(self._last_img) if self._last_img is not None else None,
+        )
+        style_secondary_button(zoom_btn)
+        zoom_btn.pack(side="left", padx=(0, 6))
+        if self._on_save is not None:
+            save_btn = ctk.CTkButton(
+                actions,
+                text="Unduh / Simpan",
+                width=130,
+                command=self._on_save,
+            )
+            style_primary_button(save_btn)
+            save_btn.pack(side="left")
+
         self.preview_canvas = ctk.CTkLabel(
             self,
-            text="Pilih gambar untuk melihat hasil sebelum disimpan.",
+            text="Seret atau pilih gambar\nDropzone preview",
             text_color="gray70",
+            fg_color=SHELL_BG,
+            corner_radius=10,
+            border_width=1,
+            border_color="#34343E",
         )
         self.preview_canvas.grid(row=1, column=0, sticky="nsew", padx=16, pady=8)
 

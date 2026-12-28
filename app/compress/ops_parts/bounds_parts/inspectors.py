@@ -1,5 +1,6 @@
 # File: app/compress/ops_parts/bounds_parts/inspectors.py
 from __future__ import annotations
+"""Inspeksi batas kompresi untuk gambar, PDF, dan DOCX."""
 
 from pathlib import Path
 from PIL import Image, ImageOps
@@ -8,6 +9,7 @@ from app.compress.ops_parts.bounds_parts.probes import (
     inspect_docx_entries,
     inspect_pdf_meta,
     probe_image_floor_bytes,
+    probe_pdf_structural_bytes,
     probe_pdf_raster_floor_bytes,
 )
 from app.compress.ops_parts.bounds_parts.types import (
@@ -110,6 +112,8 @@ def _bounds_image(src: Path, cat: str, orig_bytes: int) -> CompressBounds:
 def _bounds_pdf(src: Path, orig_bytes: int) -> CompressBounds:
     """Hitung batas kompresi dinamis untuk PDF berdasarkan tipe konten & probe raster."""
     page_count, has_text = inspect_pdf_meta(src)
+    # File sangat kecil tidak diberikan slider aktif karena guard utama sudah
+    # menjamin bahwa hasil duplikat tidak boleh lebih besar atau setara sumber.
     if orig_bytes <= 100 * 1024:
         return CompressBounds(
             category="PDF",
@@ -128,15 +132,23 @@ def _bounds_pdf(src: Path, orig_bytes: int) -> CompressBounds:
         )
 
     # PDF berbasis teks/vektor lebih sulit ditekan lewat rasterisasi dibanding hasil scan.
-    ratio = 0.60 if has_text else 0.25
-    est_min = max(64 * 1024, min(orig_bytes, int(orig_bytes * ratio)))
-    probe_bytes = probe_pdf_raster_floor_bytes(src, page_count=page_count)
-    measured_floor = False
-    if probe_bytes is not None:
+    structural_probe = probe_pdf_structural_bytes(src)
+    if structural_probe is not None:
+        min_bytes = min(orig_bytes, max(32 * 1024, structural_probe))
         measured_floor = True
-        min_bytes = min(orig_bytes, max(32 * 1024, probe_bytes))
+        label_mode = "terukur struktural"
     else:
-        min_bytes = est_min
+        ratio = 0.60 if has_text else 0.25
+        est_min = max(64 * 1024, min(orig_bytes, int(orig_bytes * ratio)))
+        probe_bytes = probe_pdf_raster_floor_bytes(src, page_count=page_count)
+        measured_floor = False
+        if probe_bytes is not None:
+            measured_floor = True
+            min_bytes = min(orig_bytes, max(32 * 1024, probe_bytes))
+            label_mode = "terukur raster"
+        else:
+            min_bytes = est_min
+            label_mode = "estimasi"
 
     mode_hint = "teks/vektor" if has_text else "scan/gambar"
     if min_bytes >= int(orig_bytes * 0.95):
@@ -150,11 +162,11 @@ def _bounds_pdf(src: Path, orig_bytes: int) -> CompressBounds:
             can_compress=False,
             reason="raster_larger_than_source",
             notice=(
-                f"PDF ({mode_hint}) di mode raster paling rendah ({format_size(min_bytes)}) "
+                f"PDF ({mode_hint}) di kandidat paling rendah ({format_size(min_bytes)}) "
                 f"tidak lebih kecil dari file asli ({format_size(orig_bytes)})."
             ),
             control_mode="disabled",
-            meta_summary=f"{page_count} hal ({mode_hint}) • Lantai raster {format_size(min_bytes)}",
+            meta_summary=f"{page_count} hal ({mode_hint}) • Lantai {format_size(min_bytes)}",
             page_count=page_count,
             measured_floor=measured_floor,
             safe_min_bytes=orig_bytes,
@@ -162,7 +174,6 @@ def _bounds_pdf(src: Path, orig_bytes: int) -> CompressBounds:
 
     safe_min_bytes = max(min_bytes, min(orig_bytes, int(orig_bytes * 0.55)))
     default_target = max(safe_min_bytes, int(orig_bytes * 0.75))
-    label_mode = "terukur raster" if measured_floor else "estimasi"
 
     return CompressBounds(
         category="PDF",

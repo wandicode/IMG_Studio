@@ -1,16 +1,19 @@
 # File: app/ui/doc_tab_parts/pdf_to_img_card.py
 from __future__ import annotations
+"""Card UI untuk merender halaman PDF menjadi gambar."""
 
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
 
 from app.services.doc_ops import pdf_to_images
+from app.ui.notifications import show_error, show_info, show_warning
 from .common import open_folder, style_folder_button, style_option_menu, style_primary_button
 
 
 class PdfToImgCard(ctk.CTkFrame):
+    """Card konversi PDF ke beberapa gambar pada folder tujuan."""
     def __init__(self, master: ctk.CTkBaseClass, quality_provider: Callable[[], int]) -> None:
         super().__init__(master, corner_radius=12)
         self._quality_provider = quality_provider
@@ -54,7 +57,13 @@ class PdfToImgCard(ctk.CTkFrame):
         self.fmt_menu.set("JPG")
         self.fmt_menu.grid(row=5, column=0, columnspan=2, sticky="ew", padx=18, pady=(4, 14))
 
-        self.status_label = ctk.CTkLabel(self, text="Siap dikonversi.", text_color="gray70")
+        self.status_label = ctk.CTkLabel(
+            self,
+            text="Siap dikonversi.",
+            text_color="gray70",
+            wraplength=700,
+            justify="left",
+        )
         self.status_label.grid(row=6, column=0, columnspan=2, padx=18, pady=(0, 14), sticky="w")
 
         convert_btn = ctk.CTkButton(self, text="Konversi ke Gambar...", height=40, command=self._on_convert)
@@ -83,7 +92,7 @@ class PdfToImgCard(ctk.CTkFrame):
 
     def _on_convert(self) -> None:
         if self._source is None:
-            messagebox.showwarning("Belum Ada File", "Pilih file PDF terlebih dahulu.")
+            show_warning("Belum Ada File", "Pilih file PDF terlebih dahulu.", self)
             return
         fmt = self.fmt_menu.get()
         out_dir = filedialog.askdirectory(title=f"Pilih Folder Hasil {fmt}")
@@ -101,7 +110,7 @@ class PdfToImgCard(ctk.CTkFrame):
             self._last_dir = Path(out_dir)
             self.open_btn.configure(state="normal")
             self.status_label.configure(text=f"{len(files)} halaman ({fmt}) tersimpan.")
-            messagebox.showinfo("Berhasil", f"{len(files)} halaman tersimpan di:\n{out_dir}")
+            show_info("Berhasil", f"{len(files)} halaman tersimpan di:\n{out_dir}", self)
         except Exception as exc:
             self.status_label.configure(text="Gagal mengonversi PDF ke gambar.")
-            messagebox.showerror("Gagal Konversi PDF", str(exc))
+            show_error("Gagal Konversi PDF", "PDF belum dapat diubah menjadi gambar. Coba file lain.", self)

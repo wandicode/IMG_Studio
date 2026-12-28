@@ -1,16 +1,19 @@
 # File: app/ui/doc_tab_parts/pdf_to_docx_card.py
 from __future__ import annotations
+"""Card UI untuk konversi PDF ke DOCX."""
 
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
 
-from app.services.doc_ops import pdf_to_docx
+from app.services.doc_ops import pdf_to_docx_with_result
+from app.ui.notifications import show_error, show_info, show_warning
 from .common import open_folder, style_folder_button, style_primary_button
 
 
 class PdfToDocxCard(ctk.CTkFrame):
+    """Card konversi PDF ke DOCX dengan status proses ramah pengguna."""
     def __init__(self, master: ctk.CTkBaseClass, quality_provider: Callable[[], int]) -> None:
         super().__init__(master, corner_radius=12)
         # Dipakai untuk kompresi gambar fallback jika ada halaman PDF berupa scan.
@@ -30,8 +33,13 @@ class PdfToDocxCard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             self,
-            text="Ekstrak teks per halaman; halaman scan otomatis dikonversi ke ukuran wajar.",
+            text=(
+                "Siap mengubah PDF menjadi dokumen Word. "
+                "Dokumen kompleks/CV mungkin perlu perapihan layout manual."
+            ),
             text_color="gray75",
+            wraplength=700,
+            justify="left",
         ).grid(row=1, column=0, columnspan=2, padx=18, pady=(0, 14), sticky="w")
 
         pick_btn = ctk.CTkButton(self, text="Pilih File PDF...", command=self._on_pick)
@@ -47,7 +55,13 @@ class PdfToDocxCard(ctk.CTkFrame):
         )
         self.file_label.grid(row=3, column=0, columnspan=2, padx=18, pady=(0, 10), sticky="w")
 
-        self.status_label = ctk.CTkLabel(self, text="Siap dikonversi.", text_color="gray70")
+        self.status_label = ctk.CTkLabel(
+            self,
+            text="Siap dikonversi.",
+            text_color="gray70",
+            wraplength=700,
+            justify="left",
+        )
         self.status_label.grid(row=4, column=0, columnspan=2, padx=18, pady=(0, 18), sticky="w")
 
         convert_btn = ctk.CTkButton(self, text="Konversi ke DOCX...", height=40, command=self._on_convert)
@@ -76,7 +90,7 @@ class PdfToDocxCard(ctk.CTkFrame):
 
     def _on_convert(self) -> None:
         if self._source is None:
-            messagebox.showwarning("Belum Ada File", "Pilih file PDF terlebih dahulu.")
+            show_warning("Belum Ada File", "Pilih file PDF terlebih dahulu.", self)
             return
         out_path = filedialog.asksaveasfilename(
             title="Simpan File Word (.docx)",
@@ -88,16 +102,24 @@ class PdfToDocxCard(ctk.CTkFrame):
             return
         try:
             # DPI scan dikunci ke 150 agar hasil tetap terbaca tanpa membebani memori/ukuran file.
-            saved = pdf_to_docx(
+            result = pdf_to_docx_with_result(
                 self._source,
                 out_path,
                 render_scan_dpi=150,
                 jpeg_quality=self._quality_provider(),
             )
+            saved = result.output_path
             self._last_dir = saved.parent
             self.open_btn.configure(state="normal")
-            self.status_label.configure(text=f"Selesai: {saved.name}")
-            messagebox.showinfo("Berhasil", f"DOCX tersimpan di:\n{saved}")
+            status = f"Berhasil: {saved.name}"
+            status += "\nJika dokumennya kompleks, periksa kembali tata letaknya."
+            self.status_label.configure(text=status)
+            show_info(
+                "Berhasil",
+                "PDF kompleks/CV mungkin memerlukan perapihan layout manual.\n"
+                f"DOCX tersimpan di:\n{saved}",
+                self,
+            )
         except Exception as exc:
             self.status_label.configure(text="Gagal mengonversi PDF ke DOCX.")
-            messagebox.showerror("Gagal Konversi PDF", str(exc))
+            show_error("Gagal Konversi PDF", "PDF belum dapat diubah menjadi DOCX. Coba file lain atau periksa PDF sumber.", self)

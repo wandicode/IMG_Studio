@@ -1,5 +1,6 @@
 # File: app/compress/ops.py
 from __future__ import annotations
+"""Koordinator kompresi file berdasarkan kategori dan batas yang diuji."""
 
 from pathlib import Path
 
@@ -65,7 +66,7 @@ def compress_file(
         mode_used = "PNG best-effort"
     elif bounds.category == "PDF":
         data, note = compress_pdf_to_target(src, dest, target)
-        mode_used = "PDF raster"
+        mode_used = note
     elif bounds.category == "DOCX":
         # Gunakan batas aman sebagai ambang pemisah antara re-encode aman dan agresif.
         safe_min = bounds.safe_min_bytes or bounds.min_bytes
@@ -86,18 +87,31 @@ def compress_file(
     else:
         raise RuntimeError(bounds.notice)
 
-    # Safety guard: pertahankan salinan asli jika hasil justru lebih besar dari file sumber.
+    # Guard ukuran mencegah kompresi "maju mundur": versi baru tidak boleh
+    # menggantikan sumber hanya demi memenuhi target yang tidak realistis.
     if len(data) >= orig_bytes:
-        dest.write_bytes(src.read_bytes())
+        try:
+            if dest != src:
+                dest.unlink(missing_ok=True)
+        except OSError:
+            pass
         return CompressResult(
-            output_path=dest,
+            output_path=src,
             orig_bytes=orig_bytes,
             final_bytes=orig_bytes,
             target_bytes=target,
             mode_used=mode_used,
             kept_original_guard=True,
-            note="Hasil kompres tidak lebih kecil dari file asli; salinan asli dipertahankan.",
+            note=(
+                "Tidak ada kandidat kompres PDF yang lebih kecil dari file asli. "
+                "File asli dipertahankan dan file duplikat tidak dibuat."
+                if bounds.category == "PDF"
+                else "Hasil kompres tidak lebih kecil dari file asli; file asli dipertahankan."
+            ),
         )
+
+    if bounds.category == "PDF":
+        dest.write_bytes(data)
 
     return CompressResult(
         output_path=dest,

@@ -1,5 +1,6 @@
 # File: app/services/docx_fallback.py
 from __future__ import annotations
+"""Fallback Python untuk menulis DOCX ke PDF tanpa aplikasi Office."""
 
 import tempfile
 from pathlib import Path
@@ -8,6 +9,7 @@ from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 
 
 def _escape(text: str) -> str:
+    """Escape karakter XML agar teks pengguna aman di markup ReportLab."""
     return (
         text.replace("&", "&amp;")
         .replace("<", "&lt;")
@@ -16,6 +18,7 @@ def _escape(text: str) -> str:
 
 
 def _runs_to_markup(para) -> str:
+    """Gabungkan format teks run menjadi markup paragraf fallback."""
     parts: list[str] = []
     for run in para.runs:
         txt = _escape(run.text or "")
@@ -35,6 +38,7 @@ def _runs_to_markup(para) -> str:
 
 
 def _has_page_break(para, qn) -> bool:
+    """Deteksi break halaman eksplisit agar urutan body tetap dipertahankan."""
     for br in para._p.findall(qn("w:br")):
         if br.get(qn("w:type")) == "page":
             return True
@@ -42,11 +46,13 @@ def _has_page_break(para, qn) -> bool:
 
 
 def _is_list_para(para) -> bool:
+    """Kenali paragraph bernomor agar fallback dapat memakai bullet."""
     p_pr = para._p.pPr
     return p_pr is not None and p_pr.numPr is not None
 
 
 def _alignment(para) -> int:
+    """Petakan alignment python-docx ke konstanta ReportLab."""
     align = str(para.alignment or "").upper()
     if "CENTER" in align:
         return TA_CENTER
@@ -142,14 +148,40 @@ def docx_to_pdf_fallback_python(
                 tmp.write(rel.target_part.blob)
                 tmp_path = Path(tmp.name)
             temp_imgs.append(tmp_path)
-            with Image.open(tmp_path) as img:
-                iw, ih = img.size
+            try:
+                with Image.open(tmp_path) as img:
+                    iw, ih = img.size
+            except Exception as exc:
+                raise RuntimeError(f"Gagal membaca gambar inline DOCX: {exc}") from exc
             if iw > 0 and ih > 0:
-                scale = min(1.0, avail_w / float(iw))
-                story.append(RLImage(str(tmp_path), width=iw * scale, height=ih * scale))
+                avail_h = max(72.0, page_h - (margin * 2))
+                scale = min(1.0, avail_w / float(iw), avail_h / float(ih))
+                story.append(RLImage(str(tmp_path), width=max(1.0, iw * scale), height=max(1.0, ih * scale)))
                 story.append(Spacer(1, 6))
 
     try:
+        header_texts: list[str] = []
+        for section in doc.sections:
+            for para in section.header.paragraphs:
+                text = _runs_to_markup(para).strip()
+                if text and text not in header_texts:
+                    header_texts.append(text)
+        for text in header_texts:
+            story.append(
+                RLParagraph(
+                    text,
+                    ParagraphStyle(
+                        "Header",
+                        parent=body_style,
+                        fontSize=8.5,
+                        leading=11,
+                        alignment=TA_CENTER,
+                        textColor=colors.HexColor("#5F6368"),
+                        spaceAfter=8,
+                    ),
+                )
+            )
+
         for child in doc.element.body.iterchildren():
             if isinstance(child, CT_P):
                 para = Paragraph(child, doc)
@@ -231,14 +263,17 @@ def docx_to_pdf_fallback_python(
                     story.append(rl_table)
                     story.append(Spacer(1, 8))
 
-        SimpleDocTemplate(
-            str(output_pdf),
-            pagesize=(page_w, page_h),
-            leftMargin=margin,
-            rightMargin=margin,
-            topMargin=margin,
-            bottomMargin=margin,
-        ).build(story or [RLParagraph("(Dokumen kosong)", body_style)])
+        try:
+            SimpleDocTemplate(
+                str(output_pdf),
+                pagesize=(page_w, page_h),
+                leftMargin=margin,
+                rightMargin=margin,
+                topMargin=margin,
+                bottomMargin=margin,
+            ).build(story or [RLParagraph("(Dokumen kosong)", body_style)])
+        except Exception as exc:
+            raise RuntimeError(f"Gagal membuat PDF fallback Python: {exc}") from exc
     finally:
         for tmp_path in temp_imgs:
             tmp_path.unlink(missing_ok=True)

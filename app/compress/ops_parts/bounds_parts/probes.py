@@ -1,5 +1,6 @@
 # File: app/compress/ops_parts/bounds_parts/probes.py
 from __future__ import annotations
+"""Probes ukuran dan lantai kompresi yang dijalankan sebelum proses."""
 
 import io
 import zipfile
@@ -100,6 +101,35 @@ def probe_image_floor_bytes(path: Path, fmt: str) -> int | None:
             quant.save(buf, format="PNG", optimize=True)
 
         return len(buf.getvalue())
+    except Exception:
+        return None
+
+
+def probe_pdf_structural_bytes(path: Path) -> int | None:
+    """Probe kompresi struktural PDF tanpa meraster halaman."""
+    try:
+        import pymupdf
+
+        doc = pymupdf.open(str(path))
+        buf = io.BytesIO()
+        try:
+            for page in doc:
+                try:
+                    page.clean_contents()
+                except Exception:
+                    continue
+            doc.save(
+                buf,
+                garbage=4,
+                deflate=True,
+                deflate_images=True,
+                deflate_fonts=True,
+                clean=True,
+            )
+            candidate = len(buf.getvalue())
+            return candidate if candidate < path.stat().st_size else None
+        finally:
+            doc.close()
     except Exception:
         return None
 

@@ -1,7 +1,8 @@
 # File: app/ui/doc_tab_parts/__init__.py
 from __future__ import annotations
+"""Ekspor card, konstanta mode, dan helper tema Dokumen."""
 
-# Ekspor konstanta mode, helper tema orange, dan utilitas buka folder.
+# Ekspor konstanta mode, helper tema burnt orange, dan utilitas buka folder.
 from .common import (
     ACCENT_ORANGE,
     ACCENT_ORANGE_BORDER,

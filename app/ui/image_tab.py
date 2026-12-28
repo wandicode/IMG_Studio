@@ -1,8 +1,9 @@
 # File: app/ui/image_tab.py
 from __future__ import annotations
+"""Koordinator tab pemrosesan dan penyimpanan TTD/gambar."""
 
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
 from PIL import Image
 
@@ -13,6 +14,7 @@ from app.services.image_ops import (
     rotate_image,
     save_image,
 )
+from app.ui.notifications import show_error, show_info, show_warning
 from app.ui.image_tab_parts import ControlsPanel, PreviewPanel
 
 
@@ -67,6 +69,7 @@ class ImageTab(ctk.CTkFrame):
         self.preview = PreviewPanel(
             self,
             on_toggle_checker=lambda: None,
+            on_save=self._on_save,
         )
         self.preview.grid(row=0, column=1, sticky="nsew", pady=4)
 
@@ -112,7 +115,7 @@ class ImageTab(ctk.CTkFrame):
             self.controls.set_file_name(self.source_path.name)
             self._refresh_processing()
         except Exception as exc:
-            messagebox.showerror("Gagal Memuat Gambar", str(exc))
+            show_error("Gagal Memuat Gambar", "Gambar belum dapat dibuka. Pilih format gambar yang valid.", self)
 
     def _on_rotate_90(self) -> None:
         if self.source_img is None:
@@ -177,7 +180,7 @@ class ImageTab(ctk.CTkFrame):
         preview_result = self._process_pipeline(work_img, target_w)
         self.processed_img = preview_result
         w, h = preview_result.size
-        suffix = " (proxy)" if work_img is not rotated else ""
+        suffix = " • Pratinjau" if work_img is not rotated else ""
         self.preview.set_meta(
             f"Ukuran: {w} x {h} px{suffix}  •  Rotasi: {self.rotation_cw}°"
         )
@@ -185,7 +188,7 @@ class ImageTab(ctk.CTkFrame):
 
     def _on_save(self) -> None:
         if self.source_img is None:
-            messagebox.showwarning("Belum Ada Hasil", "Pilih dan proses gambar terlebih dahulu.")
+            show_warning("Belum Ada Hasil", "Pilih dan proses gambar terlebih dahulu.", self)
             return
 
         if self._debounce_id is not None:
@@ -227,9 +230,10 @@ class ImageTab(ctk.CTkFrame):
                 quality=self.get_jpeg_quality(),
             )
             size_kb = saved.stat().st_size / 1024
-            messagebox.showinfo(
+            show_info(
                 "Tersimpan",
                 f"File disimpan ke:\n{saved}\nUkuran: {size_kb:.1f} KB",
+                self,
             )
         except Exception as exc:
-            messagebox.showerror("Gagal Menyimpan", str(exc))
+            show_error("Gagal Menyimpan", "Hasil belum dapat disimpan. Coba pilih lokasi lain.", self)

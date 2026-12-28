@@ -1,11 +1,14 @@
 # File: app/ui/image_tab_parts/controls_panel.py
 from __future__ import annotations
+"""Panel kontrol pemrosesan TTD, slider, dan tombol aksi."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 import customtkinter as ctk
 
 from app.ui.theme_orange import (
+    CARD_BG,
+    HAIRLINE_BORDER,
     style_checkbox,
     style_option_menu,
     style_primary_button,
@@ -42,7 +45,14 @@ class ControlsPanel(ctk.CTkScrollableFrame):
         on_reset: Callable[[], None],
         on_save: Callable[[], None],
     ) -> None:
-        super().__init__(master, width=305, corner_radius=8)
+        super().__init__(
+            master,
+            width=305,
+            corner_radius=12,
+            fg_color=CARD_BG,
+            border_width=1,
+            border_color=HAIRLINE_BORDER,
+        )
 
         # Simpan callback aksi agar panel tetap terpisah dari logika state di ImageTab.
         self._on_pick_file = on_pick_file
@@ -57,17 +67,30 @@ class ControlsPanel(ctk.CTkScrollableFrame):
         self.sync_ttd_state()
 
     def _build(self) -> None:
-        ctk.CTkLabel(
+        header = ctk.CTkFrame(
             self,
-            text="IMG_Studio",
-            font=ctk.CTkFont(size=22, weight="bold"),
-        ).pack(padx=16, pady=(14, 2), anchor="w")
-
+            fg_color="transparent",
+        )
+        header.pack(fill="x", padx=16, pady=(14, 10))
         ctk.CTkLabel(
-            self,
-            text="TTD PNG • Preview • Kompres",
+            header,
+            text="◆",
+            text_color="#EA580C",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).pack(side="left", padx=(0, 8))
+        title_group = ctk.CTkFrame(header, fg_color="transparent")
+        title_group.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(
+            title_group,
+            text="Sumber TTD & Gambar",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            title_group,
+            text="Pilih file dan atur pemrosesan TTD",
             text_color="gray70",
-        ).pack(padx=16, pady=(0, 12), anchor="w")
+            font=ctk.CTkFont(size=11),
+        ).pack(anchor="w")
 
         pick_btn = ctk.CTkButton(
             self,

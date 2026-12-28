@@ -1,8 +1,9 @@
 # File: app/compress/tab_parts/controller.py
 from __future__ import annotations
+"""Kontrol pemilihan file, thread kompresi, dan penyelesaian hasil."""
 
 import threading
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 
 from app.compress.ops import (
     CATEGORY_EXTS,
@@ -11,6 +12,7 @@ from app.compress.ops import (
     format_size,
     inspect_compress_bounds,
 )
+from app.ui.notifications import show_error, show_info
 
 
 class CompressTabControllerMixin:
@@ -35,6 +37,8 @@ class CompressTabControllerMixin:
         )
 
         if busy:
+            if hasattr(self, "empty_result_label"):
+                self.empty_result_label.pack_forget()
             self.target_slider.configure(state="disabled")
             self.zip_slider.configure(state="disabled")
             self.compress_btn.configure(state="disabled", text="Sedang Memproses...")
@@ -125,15 +129,27 @@ class CompressTabControllerMixin:
         try:
             bounds = inspect_compress_bounds(file_path, category)
         except Exception as exc:
-            messagebox.showerror("Gagal Membaca File", str(exc))
+            show_error("Gagal Membaca File", "File belum dapat dibaca. Pilih file lain atau periksa file sumber.", self)
             return
 
         self.bounds = bounds
         self.file_label.configure(
-            text=f"{bounds.path.name} ({format_size(bounds.orig_bytes)})"
+            text=f"{bounds.path.name} ({format_size(bounds.orig_bytes)})",
+            wraplength=max(240, self.winfo_width() - 32),
         )
-        self.meta_label.configure(text=f"Metadata: {bounds.meta_summary}")
-        self.notice_label.configure(text=bounds.notice)
+        if bounds.category == "PDF":
+            metadata = f"{bounds.page_count} halaman • Ukuran asli {format_size(bounds.orig_bytes)}"
+        elif bounds.dimensions:
+            metadata = f"{bounds.dimensions[0]}×{bounds.dimensions[1]} px • Ukuran asli {format_size(bounds.orig_bytes)}"
+        else:
+            metadata = f"Ukuran asli {format_size(bounds.orig_bytes)}"
+        self.meta_label.configure(text=f"Informasi: {metadata}")
+        self.notice_label.configure(
+            text="File siap diproses. Geser target untuk memilih ukuran hasil."
+            if bounds.can_compress
+            else "File ini sudah mendekati batas terkecil dan belum dapat dikompres lebih kecil.",
+            wraplength=max(240, self.winfo_width() - 32),
+        )
         self.result_label.configure(
             text="Siap dikompres." if bounds.can_compress else bounds.notice
         )
@@ -150,7 +166,11 @@ class CompressTabControllerMixin:
                 text_color="gray75",
             )
             self._draw_safe_tick()
-            messagebox.showinfo("Tidak Bisa Dikompres Lebih Kecil", bounds.notice)
+            show_info(
+                "Tidak Bisa Dikompres Lebih Kecil",
+                "Ukuran file ini sudah mendekati batas minimum.",
+                self,
+            )
             return
 
         if bounds.control_mode == "zip_level":
@@ -192,23 +212,29 @@ class CompressTabControllerMixin:
         self.zip_level_label.configure(text=f"Level Kompres ZIP (TXT): {int(value)}")
 
     def _on_compress(self) -> None:
-        """Validasi target simpan lalu jalankan kompresi di background thread."""
+        """Validasi target dan mulai worker; alasan teknis disimpan oleh worker,
+        sedangkan panel hanya menampilkan ukuran, status, dan lokasi hasil."""
         if self._busy or self.bounds is None:
             return
         if not self.bounds.can_compress:
-            messagebox.showinfo("Info", self.bounds.notice)
+            show_info("Info", "File belum dapat dikompres lebih kecil.", self)
             return
 
         bounds = self.bounds
         src = bounds.path
+        # Nama sumber mungkin sudah menyimpan sufiks hasil sebelumnya;
+        # normalisasi mencegah rangkaian "_kompres" dan titik ganda.
+        stem = src.stem.rstrip(". ")
+        while stem.lower().endswith("_kompres"):
+            stem = stem[:-8].rstrip(". _")
         if bounds.control_mode == "zip_level":
-            initial_name = f"{src.stem}_kompres.zip"
+            initial_name = f"{stem}_kompres.zip"
             filetypes = [("ZIP Archive", "*.zip")]
             default_ext = ".zip"
             target_bytes: int | None = None
         else:
             ext = src.suffix.lower() or ".bin"
-            initial_name = f"{src.stem}_kompres{ext}"
+            initial_name = f"{stem}_kompres{ext}"
             filetypes = [(bounds.category, f"*{ext}"), ("Semua file", "*.*")]
             default_ext = ext
             target_bytes = int(self.target_slider.get()) * 1024
@@ -227,12 +253,12 @@ class CompressTabControllerMixin:
 
         # Susun pesan tahap proses agar pengguna tahu strategi kompresi yang sedang jalan.
         if bounds.category == "PDF":
-            stage_text = "Sedang merender & mengompres halaman PDF (bertahap)..."
+            stage_text = "Sedang mengompres PDF..."
         elif bounds.category == "DOCX":
             stage_text = (
-                "Sedang mengompres media DOCX & menyiapkan fallback PDF..."
+                "Sedang mengompres dokumen DOCX..."
                 if allow_fallback
-                else "Sedang mengompres media DOCX bertahap..."
+                else "Sedang mengompres dokumen DOCX..."
             )
         elif bounds.category == "TXT":
             stage_text = f"Sedang mengarsipkan TXT ke ZIP (level {zip_level})..."
@@ -242,6 +268,8 @@ class CompressTabControllerMixin:
         self._set_busy_ui(True, stage_text)
 
         def _worker() -> None:
+            # Proses kompresi berat dijaga di worker agar jendela tetap responsif;
+            # pembaruan widget dikembalikan ke main thread oleh metode after().
             try:
                 res = compress_file(
                     bounds=bounds,
@@ -269,28 +297,25 @@ class CompressTabControllerMixin:
         self._set_busy_ui(False)
 
         if error is not None or res is None:
-            err_msg = str(error or "Proses kompresi gagal.")
-            self.result_label.configure(text=f"Gagal kompres: {err_msg}")
+            self.result_label.configure(text="Gagal dikompres. Coba pilih file atau target lain.")
             self._apply_right_wraplength()
-            messagebox.showerror("Gagal Kompres", err_msg)
+            show_error("Gagal Kompres", "Proses kompresi belum selesai. Silakan coba lagi.", self)
             return
 
-        # Beri penjelasan tambahan bila batas fisik format membuat hasil sedikit di atas target.
-        target_note = ""
-        if res.target_bytes is not None and res.final_bytes > res.target_bytes:
-            target_note = (
-                f"\nCatatan target: hasil di atas target "
-                f"({format_size(res.target_bytes)}) karena batas fisik format tercapai."
-            )
-
         ratio = (res.final_bytes / res.orig_bytes * 100.0) if res.orig_bytes else 100.0
-        summary = (
-            f"Tersimpan di:\n{res.output_path}\n\n"
-            f"Asli: {format_size(res.orig_bytes)}\n"
-            f"Hasil: {format_size(res.final_bytes)} ({ratio:.1f}%)\n"
-            f"Mode: {res.mode_used}\n"
-            f"Catatan: {res.note}{target_note}"
-        )
+        if res.kept_original_guard:
+            summary = (
+                f"File asli dipertahankan: {format_size(res.orig_bytes)}\n"
+                "Tidak ada versi lebih kecil yang cocok."
+            )
+        else:
+            summary = (
+                f"Tersimpan di:\n{res.output_path}\n"
+                f"Asli: {format_size(res.orig_bytes)}  •  "
+                f"Hasil: {format_size(res.final_bytes)} ({ratio:.1f}%)"
+            )
         self.result_label.configure(text=summary)
+        if hasattr(self, "empty_result_label"):
+            self.empty_result_label.pack_forget()
         self._apply_right_wraplength()
-        messagebox.showinfo("Selesai", summary)
+        show_info("Selesai", summary, self)

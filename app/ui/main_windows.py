@@ -1,4 +1,5 @@
 from __future__ import annotations
+"""Jendela utama, tab shell, ikon, dan integrasi fitur IMG_Studio."""
 
 from pathlib import Path
 import sys
@@ -7,11 +8,15 @@ import customtkinter as ctk
 from app.compress import CompressTab
 from app.ui.doc_tab import DocTab
 from app.ui.image_tab import ImageTab
+from app.edit_pdf import EditPdfTabView
 from app.ui.theme_orange import (
     ACCENT_ORANGE,
     ACCENT_ORANGE_HOVER,
     ACCENT_ORANGE_SURFACE_HOVER,
     ACCENT_ORANGE_TEXT,
+    WINDOW_BG,
+    SHELL_BG,
+    HAIRLINE_BORDER,
     style_widget_tree,
 )
 
@@ -43,19 +48,28 @@ class ImgStudioWindow(ctk.CTk):
         super().__init__()
 
         ctk.set_appearance_mode("dark")
+        ctk.set_widget_scaling(1.0)
+        ctk.set_window_scaling(1.0)
         # Tetap set default theme agar widget internal CTk yang tidak di-override punya fallback aman.
         ctk.set_default_color_theme("blue")
+        self.configure(fg_color=WINDOW_BG)
 
         self.title("IMG_Studio")
-        self.geometry("1160x720")
-        self.minsize(980, 600)
+        self.geometry("1180x720")
+        self.minsize(1120, 680)
 
         self._apply_window_icon()
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        tabs = ctk.CTkTabview(self)
+        tabs = ctk.CTkTabview(
+            self,
+            fg_color=SHELL_BG,
+            border_width=1,
+            border_color=HAIRLINE_BORDER,
+            corner_radius=12,
+        )
         tabs.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
         # CTkTabview menyimpan bar tab di atribut internal _segmented_button.
         self._apply_tabview_orange(tabs)
@@ -71,6 +85,9 @@ class ImgStudioWindow(ctk.CTk):
 
         compress_tab = CompressTab(tabs.add("Kompres"))
         compress_tab.pack(fill="both", expand=True)
+
+        pdf_editor = EditPdfTabView(tabs.add("Edit PDF"))
+        pdf_editor.pack(fill="both", expand=True)
 
         # Terapkan tema burnt orange ke tab Kompres setelah seluruh kontrolnya selesai dibuat.
         self.after_idle(lambda: style_widget_tree(compress_tab))
@@ -102,4 +119,7 @@ class ImgStudioWindow(ctk.CTk):
                 selected_hover_color=ACCENT_ORANGE_HOVER,
                 unselected_hover_color=ACCENT_ORANGE_SURFACE_HOVER,
                 text_color=ACCENT_ORANGE_TEXT,
+                fg_color=SHELL_BG,
+                height=44,
+                corner_radius=8,
             )

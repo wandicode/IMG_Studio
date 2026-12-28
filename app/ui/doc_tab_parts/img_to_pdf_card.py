@@ -1,12 +1,14 @@
 # File: app/ui/doc_tab_parts/img_to_pdf_card.py
 from __future__ import annotations
+"""Card UI untuk menggabungkan gambar menjadi PDF."""
 
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
 
 from app.services.doc_ops import images_to_pdf
+from app.ui.notifications import show_error, show_info, show_warning
 from .common import (
     open_folder,
     style_checkbox,
@@ -18,6 +20,7 @@ from .common import (
 
 
 class ImgToPdfCard(ctk.CTkFrame):
+    """Card gabungan gambar menjadi satu PDF dan pratinjau daftar."""
     def __init__(self, master: ctk.CTkBaseClass, quality_provider: Callable[[], int]) -> None:
         super().__init__(master, corner_radius=12)
         # Callback kualitas dari tab utama agar kompresi PDF konsisten dengan fitur lain.
@@ -82,7 +85,13 @@ class ImgToPdfCard(ctk.CTkFrame):
         style_checkbox(landscape_chk)
         landscape_chk.grid(row=7, column=0, columnspan=2, padx=18, pady=(0, 14), sticky="w")
 
-        self.status_label = ctk.CTkLabel(self, text="Siap mengekspor.", text_color="gray70")
+        self.status_label = ctk.CTkLabel(
+            self,
+            text="Siap mengekspor.",
+            text_color="gray70",
+            wraplength=700,
+            justify="left",
+        )
         self.status_label.grid(row=8, column=0, columnspan=2, padx=18, pady=(0, 10), sticky="w")
 
         export_btn = ctk.CTkButton(self, text="Ekspor ke PDF...", height=40, command=self._on_export)
@@ -138,7 +147,7 @@ class ImgToPdfCard(ctk.CTkFrame):
 
     def _on_export(self) -> None:
         if not self._image_paths:
-            messagebox.showwarning("Belum Ada Gambar", "Pilih minimal satu gambar terlebih dahulu.")
+            show_warning("Belum Ada Gambar", "Pilih minimal satu gambar terlebih dahulu.", self)
             return
         out_path = filedialog.asksaveasfilename(
             title="Simpan PDF",
@@ -160,7 +169,7 @@ class ImgToPdfCard(ctk.CTkFrame):
             self._last_dir = saved.parent
             self.open_btn.configure(state="normal")
             self.status_label.configure(text=f"Tersimpan: {saved.name}")
-            messagebox.showinfo("Berhasil", f"PDF tersimpan di:\n{saved}")
+            show_info("Berhasil", f"PDF tersimpan di:\n{saved}", self)
         except Exception as exc:
             self.status_label.configure(text="Gagal mengekspor PDF.")
-            messagebox.showerror("Gagal Ekspor PDF", str(exc))
+            show_error("Gagal Ekspor PDF", "Gambar belum dapat digabung menjadi PDF. Coba pilih file lain.", self)

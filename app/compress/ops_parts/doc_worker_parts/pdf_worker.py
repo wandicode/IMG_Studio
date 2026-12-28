@@ -1,9 +1,115 @@
 # File: app/compress/ops_parts/doc_worker_parts/pdf_worker.py
 from __future__ import annotations
+"""Worker kompresi PDF struktural, stream internal, dan raster."""
 
 import io
+import tempfile
 from pathlib import Path
 from PIL import Image
+
+
+def _structural_pdf_candidate(src: Path, target_bytes: int) -> tuple[bytes, str] | None:
+    """Re-save PDF secara struktural; diprioritaskan karena mempertahankan teks dan vektor dengan risiko visual paling rendah."""
+    try:
+        import pymupdf
+    except ImportError:
+        return None
+
+    try:
+        doc = pymupdf.open(str(src))
+        buf = io.BytesIO()
+        try:
+            for page in doc:
+                try:
+                    page.clean_contents()
+                except Exception:
+                    continue
+            doc.save(
+                buf,
+                garbage=4,
+                deflate=True,
+                deflate_images=True,
+                deflate_fonts=True,
+                clean=True,
+            )
+            data = buf.getvalue()
+            if len(data) < src.stat().st_size:
+                return data, "struktur PDF"
+        finally:
+            doc.close()
+    except Exception:
+        return None
+    return None
+
+
+def _internal_image_pdf_candidate(src: Path, quality: int) -> tuple[bytes, str] | None:
+    """Rekompres stream gambar internal; dipakai sebelum raster agar halaman teks dan layout tetap utuh."""
+    try:
+        import pymupdf
+    except ImportError:
+        return None
+
+    doc = pymupdf.open(str(src))
+    temp_files: list[Path] = []
+    try:
+        changed = False
+        for page_index in range(doc.page_count):
+            page = doc[page_index]
+            seen: set[int] = set()
+            for image_info in page.get_images(full=True):
+                xref = int(image_info[0])
+                if xref in seen:
+                    continue
+                seen.add(xref)
+                try:
+                    extracted = doc.extract_image(xref)
+                    image_bytes = extracted.get("image")
+                    if not image_bytes:
+                        continue
+                    source_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+                    with io.BytesIO() as image_buf:
+                        source_image.save(
+                            image_buf,
+                            format="JPEG",
+                            quality=max(35, min(90, quality)),
+                            optimize=True,
+                        )
+                        recompressed = image_buf.getvalue()
+                    if len(recompressed) >= len(image_bytes):
+                        continue
+                    temp = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                    temp_path = Path(temp.name)
+                    temp.close()
+                    temp_path.write_bytes(recompressed)
+                    temp_files.append(temp_path)
+                    page.replace_image(xref, filename=str(temp_path))
+                    changed = True
+                except Exception:
+                    continue
+
+        if not changed:
+            return None
+        buf = io.BytesIO()
+        doc.save(
+            buf,
+            garbage=4,
+            deflate=True,
+            deflate_images=True,
+            deflate_fonts=True,
+            clean=True,
+        )
+        data = buf.getvalue()
+        if len(data) < src.stat().st_size:
+            return data, f"stream/gambar internal q={quality}"
+        return None
+    except Exception:
+        return None
+    finally:
+        doc.close()
+        # Berkas JPEG sementara hanya media pengganti stream; cleanup di sini
+        # mencegah folder sumber atau folder output kotor setelah proses.
+        for temp_path in temp_files:
+            temp_path.unlink(missing_ok=True)
 
 
 def _render_pdf_pages_to_images(src: Path, dpi: float) -> list[Image.Image]:
@@ -55,7 +161,51 @@ def compress_pdf_to_target(
     dest: Path,
     target_bytes: int,
 ) -> tuple[bytes, str]:
-    """Kompres PDF secara bertahap (best-effort) menggunakan rasterisasi terukur."""
+    """Kompres PDF dengan urutan risiko: struktural, stream gambar internal, lalu raster sebagai fallback terakhir."""
+    original_size = src.stat().st_size
+    reasons: list[str] = []
+
+    structural = _structural_pdf_candidate(src, target_bytes)
+    if structural is not None:
+        data, note = structural
+        if len(data) <= target_bytes:
+            return data, note
+        if len(data) >= original_size:
+            reasons.append("struktur dilewati: kandidat tidak lebih kecil dari sumber")
+        else:
+            reasons.append(
+                f"struktur dilewati: kandidat {len(data) // 1024} KB masih di atas target"
+            )
+    else:
+        reasons.append("struktur dilewati: tidak ada kandidat valid lebih kecil")
+
+    internal = _internal_image_pdf_candidate(src, quality=72)
+    if internal is not None:
+        data, note = internal
+        if len(data) <= target_bytes:
+            return data, note
+        if len(data) >= original_size:
+            reasons.append("gambar internal dilewati: kandidat tidak lebih kecil dari sumber")
+        else:
+            reasons.append(
+                f"gambar internal dilewati: kandidat {len(data) // 1024} KB masih di atas target"
+            )
+    else:
+        reasons.append("gambar internal dilewati: tidak ada stream gambar layak dikompres")
+
+    best_bytes = structural[0] if structural is not None else None
+    best_note = structural[1] if structural is not None else ""
+    best_non_raster: tuple[bytes, str] | None = None
+    if structural is not None:
+        best_non_raster = structural
+    if internal is not None:
+        candidate, candidate_note = internal
+        if best_bytes is None or len(candidate) < len(best_bytes):
+            best_bytes = candidate
+            best_note = candidate_note
+        if best_non_raster is None or len(candidate) < len(best_non_raster[0]):
+            best_non_raster = (candidate, candidate_note)
+
     steps: list[tuple[float, int]] = [
         (140.0, 82),
         (130.0, 80),
@@ -69,8 +219,6 @@ def compress_pdf_to_target(
 
     # Cache hasil render per DPI supaya ganti quality tidak perlu render ulang dari awal.
     rendered_cache: dict[float, list[Image.Image]] = {}
-    best_bytes: bytes | None = None
-    best_note = ""
 
     try:
         for dpi, quality in steps:
@@ -86,15 +234,33 @@ def compress_pdf_to_target(
 
             # Hentikan iterasi lebih awal begitu ukuran sudah memenuhi target.
             if len(data) <= target_bytes:
-                dest.write_bytes(data)
-                return data, note
+                if (
+                    best_non_raster is not None
+                    and len(best_non_raster[0]) < original_size
+                    and len(best_non_raster[0]) <= int(len(data) * 1.15)
+                ):
+                    non_raster_data, non_raster_note = best_non_raster
+                    return (
+                        non_raster_data,
+                        "; ".join(reasons + [f"{non_raster_note} dipertahankan"]),
+                    )
+                return data, "; ".join(reasons + [note])
 
         assert best_bytes is not None
-        # Fallback best-effort: tulis kandidat terkecil bila target fisik tidak tercapai.
-        dest.write_bytes(best_bytes)
-        return best_bytes, best_note
+        winner = best_bytes
+        winner_note = best_note
+        if best_non_raster is not None:
+            non_raster_data, non_raster_note = best_non_raster
+            if len(non_raster_data) < len(winner) or (
+                len(non_raster_data) <= int(len(winner) * 1.15)
+            ):
+                winner = non_raster_data
+                winner_note = f"{non_raster_note} dipertahankan"
+        # Ops pemanggil memutuskan apakah kandidat lebih kecil dan aman ditulis.
+        return winner, "; ".join(reasons + [winner_note])
     finally:
-        # Bersihkan seluruh PIL Image di cache untuk mencegah kebocoran memori.
+        # Cache raster hanya hidup selama satu percobaan; menutup setiap gambar
+        # di sini mencegah penggunaan memori besar menumpuk lintas banyak DPI.
         for pages in rendered_cache.values():
             for im in pages:
                 try:

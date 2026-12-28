@@ -1,5 +1,6 @@
 # File: app/compress/tab_parts/slider_view.py
 from __future__ import annotations
+"""Sinkronisasi indikator target, zona Aman/Agresif, dan wrap panel."""
 
 import customtkinter as ctk
 
@@ -8,7 +9,9 @@ class CompressTabSliderViewMixin:
     """Mixin sinkronisasi penanda zona Aman/Agresif, label batas, dan wrap teks kanan."""
 
     def _on_tick_configure(self, event: object) -> None:
-        # Debounce redraw canvas saat resize agar tidak memicu gambar berulang tiap piksel.
+        """Tunda redraw penanda saat widget resize agar posisi Aman stabil."""
+        # Resize dapat memicu banyak event berturut-turut; debounce menjaga
+        # garis dan teks Aman dihitung hanya setelah ukuran stabil.
         if self._tick_redraw_after_id is not None:
             try:
                 self.after_cancel(self._tick_redraw_after_id)
@@ -17,11 +20,12 @@ class CompressTabSliderViewMixin:
         self._tick_redraw_after_id = self.after(30, self._draw_safe_tick)
 
     def _draw_safe_tick(self) -> None:
+        """Gambarkan garis dan teks Aman pada rentang target aktual."""
         self._tick_redraw_after_id = None
         canvas = self.safe_tick_canvas
         canvas.delete("all")
 
-        parent_bg = "#2b2b2b" if ctk.get_appearance_mode().lower() == "dark" else "#dbdbdb"
+        parent_bg = "#1E1E24" if ctk.get_appearance_mode().lower() == "dark" else "#dbdbdb"
         canvas.configure(bg=parent_bg)
 
         w = canvas.winfo_width()
@@ -53,15 +57,30 @@ class CompressTabSliderViewMixin:
 
         tick_color = "#f59e0b"
         canvas.create_line(x, 0, x, 11, fill=tick_color, width=2)
-        canvas.create_text(
-            min(max(x, 26), w - 26),
+        text_id = canvas.create_text(
+            0,
             14,
-            text="Aman",
+            text="Aman • informatif",
             fill=tick_color,
             font=("Segoe UI", 8, "bold"),
+            anchor="n",
         )
+        bbox = canvas.bbox(text_id)
+        if bbox is not None:
+            text_width = max(1, bbox[2] - bbox[0])
+            half_width = text_width / 2.0
+            if text_width >= w:
+                label_x = w / 2.0
+            else:
+                margin = 2
+                label_x = min(
+                    max(x, half_width + margin),
+                    w - half_width - margin,
+                )
+            canvas.coords(text_id, label_x, 14)
 
     def _on_right_configure(self, event: object) -> None:
+        """Tunda pembaruan wrap teks hingga ukuran panel kanan selesai berubah."""
         # Debounce pembaruan wraplength panel kanan saat jendela diubah ukurannya.
         if self._right_wrap_after_id is not None:
             try:
@@ -71,12 +90,16 @@ class CompressTabSliderViewMixin:
         self._right_wrap_after_id = self.after(60, self._apply_right_wraplength)
 
     def _apply_right_wraplength(self) -> None:
+        # Lebar kartu berubah bersamaan resize jendela, jadi wrap dihitung dari
+        # ukuran aktual agar path dan catatan tidak melewati batas kartu.
         self._right_wrap_after_id = None
         width = self.right.winfo_width()
-        wrap = max(200, width - 56) if width > 80 else 320
+        wrap = max(160, width - 32) if width > 80 else 320
         self.meta_label.configure(wraplength=wrap)
         self.loading_status_label.configure(wraplength=max(180, wrap - 24))
         self.result_label.configure(wraplength=wrap)
+        if hasattr(self, "empty_result_label"):
+            self.empty_result_label.configure(wraplength=max(160, wrap))
 
     def _update_bounds_label(self, target_bytes: int) -> None:
         if self.bounds is None:
@@ -92,7 +115,8 @@ class CompressTabSliderViewMixin:
                 f"Target: {self._format_size(target_bytes)}  •  "
                 f"Max: {self._format_size(self.bounds.max_bytes)}  [{zone_text}]"
             ),
-            text_color=("#b45309", "#fbbf24") if is_aggressive else "gray75",
+            text_color=("#EA580C", "#FDBA74") if is_aggressive else "gray75",
+            wraplength=max(240, self.winfo_width() - 32),
         )
         if is_aggressive:
             self.notice_label.configure(
@@ -102,4 +126,7 @@ class CompressTabSliderViewMixin:
                 )
             )
         else:
-            self.notice_label.configure(text=self.bounds.notice)
+            self.notice_label.configure(
+                text="Penanda Aman membantu memilih ukuran hasil yang seimbang.",
+                wraplength=max(240, self.winfo_width() - 32),
+            )

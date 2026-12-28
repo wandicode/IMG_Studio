@@ -1,15 +1,20 @@
 # File: app/ui/doc_tab_parts/docx_to_pdf_card.py
 from __future__ import annotations
+"""Card UI untuk konversi DOCX ke PDF."""
 
+import threading
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
+from app.ui.theme_orange import CARD_BG, HAIRLINE_BORDER
 
-from app.services.doc_ops import docx_to_pdf
+from app.services.doc_ops import docx_to_pdf_with_result
+from app.ui.notifications import show_error, show_info, show_warning
 from .common import open_folder, style_folder_button, style_primary_button
 
 
 class DocxToPdfCard(ctk.CTkFrame):
+    """Card konversi dengan pemilihan file, status, dan folder output."""
     def __init__(self, master: ctk.CTkBaseClass) -> None:
         super().__init__(master, corner_radius=12)
         # Path file .docx sumber yang dipilih user.
@@ -30,9 +35,20 @@ class DocxToPdfCard(ctk.CTkFrame):
         # Informasikan urutan engine konversi agar user paham jika hasil fallback sedikit berbeda.
         ctk.CTkLabel(
             self,
-            text="Prioritas: LibreOffice → Word → fallback Python.",
+            text="Siap mengonversi DOCX menjadi PDF.",
             text_color="gray75",
-        ).grid(row=1, column=0, columnspan=2, padx=18, pady=(0, 14), sticky="w")
+        ).grid(row=1, column=0, padx=18, pady=(0, 14), sticky="w")
+
+        self.engine_badge = ctk.CTkLabel(
+            self,
+            text="Status: Siap",
+            text_color="#FDBA74",
+            fg_color="#332A23",
+            corner_radius=8,
+            padx=10,
+            pady=4,
+        )
+        self.engine_badge.grid(row=1, column=1, padx=(0, 18), pady=(0, 14), sticky="e")
 
         pick_btn = ctk.CTkButton(self, text="Pilih File .docx...", command=self._on_pick)
         style_primary_button(pick_btn)
@@ -48,12 +64,23 @@ class DocxToPdfCard(ctk.CTkFrame):
         )
         self.file_label.grid(row=3, column=0, columnspan=2, padx=18, pady=(0, 8), sticky="w")
 
-        self.status_label = ctk.CTkLabel(self, text="Siap dikonversi.", text_color="gray70")
+        self.status_label = ctk.CTkLabel(
+            self,
+            text="Siap dikonversi.",
+            text_color="gray70",
+            wraplength=700,
+            justify="left",
+        )
         self.status_label.grid(row=4, column=0, columnspan=2, padx=18, pady=(0, 18), sticky="w")
 
-        convert_btn = ctk.CTkButton(self, text="Konversi ke PDF...", height=40, command=self._on_convert)
-        style_primary_button(convert_btn)
-        convert_btn.grid(row=5, column=0, sticky="ew", padx=(18, 8), pady=(0, 18))
+        self.convert_btn = ctk.CTkButton(
+            self,
+            text="Konversi ke PDF...",
+            height=40,
+            command=self._on_convert,
+        )
+        style_primary_button(self.convert_btn)
+        self.convert_btn.grid(row=5, column=0, sticky="ew", padx=(18, 8), pady=(0, 18))
 
         self.open_btn = ctk.CTkButton(
             self,
@@ -77,17 +104,59 @@ class DocxToPdfCard(ctk.CTkFrame):
 
     def _on_convert(self) -> None:
         if self._source is None:
-            messagebox.showwarning("Belum Ada File", "Pilih file .docx terlebih dahulu.")
+            show_warning("Belum Ada File", "Pilih file .docx terlebih dahulu.", self)
             return
         out_dir = filedialog.askdirectory(title="Pilih Folder Output PDF")
         if not out_dir:
             return
+        self.convert_btn.configure(state="disabled", text="Sedang dikonversi...")
+        self.status_label.configure(
+            text="Sedang memproses dokumen..."
+        )
+
+        def _worker() -> None:
+            try:
+                result = docx_to_pdf_with_result(self._source, out_dir)
+                self.after(0, lambda: self._finish_conversion(result))
+            except Exception as exc:
+                self.after(0, lambda: self._finish_conversion_error(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _finish_conversion(self, result) -> None:
+        if not self.winfo_exists():
+            return
+        self.convert_btn.configure(state="normal", text="Konversi ke PDF...")
         try:
-            saved = docx_to_pdf(self._source, out_dir)
+            saved = result.output_path
+            self.engine_badge.configure(text="Status: Berhasil")
             self._last_dir = saved.parent
             self.open_btn.configure(state="normal")
-            self.status_label.configure(text=f"Selesai: {saved.name}")
-            messagebox.showinfo("Berhasil", f"PDF tersimpan di:\n{saved}")
+            status = f"Berhasil: {saved.name}"
+            if result.engine == "fallback Python":
+                status += (
+                    "\nPeringatan: layout kompleks, foto/header dapat bergeser. "
+                    "Periksa hasil sebelum dibagikan."
+                )
+            self.status_label.configure(text=status)
+            if result.engine == "fallback Python":
+                show_warning(
+                    "Berhasil",
+                    "PDF sudah tersimpan. Periksa tata letaknya sebelum dibagikan.",
+                    self,
+                )
+            else:
+                show_info(
+                    "Berhasil",
+                    f"PDF tersimpan di:\n{saved}",
+                    self,
+                )
         except Exception as exc:
-            self.status_label.configure(text="Gagal mengonversi DOCX.")
-            messagebox.showerror("Gagal Konversi DOCX", str(exc))
+            self._finish_conversion_error(exc)
+
+    def _finish_conversion_error(self, exc: Exception) -> None:
+        if not self.winfo_exists():
+            return
+        self.convert_btn.configure(state="normal", text="Konversi ke PDF...")
+        self.status_label.configure(text="Gagal mengonversi DOCX.")
+        show_error("Gagal Konversi DOCX", "Dokumen belum dapat dikonversi. Coba file lain atau periksa file sumber.", self)

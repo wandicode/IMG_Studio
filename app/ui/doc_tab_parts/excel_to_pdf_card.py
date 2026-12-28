@@ -1,15 +1,18 @@
 # File: app/ui/doc_tab_parts/excel_to_pdf_card.py
 from __future__ import annotations
+"""Card UI untuk konversi Excel atau CSV ke PDF."""
 
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import customtkinter as ctk
 
 from app.services.doc_ops import excel_to_pdf
+from app.ui.notifications import show_error, show_info, show_warning
 from .common import open_folder, style_folder_button, style_option_menu, style_primary_button
 
 
 class ExcelToPdfCard(ctk.CTkFrame):
+    """Card konversi spreadsheet/CSV dengan ukuran kertas opsional."""
     def __init__(self, master: ctk.CTkBaseClass) -> None:
         super().__init__(master, corner_radius=12)
         # Path file spreadsheet (.xlsx/.xlsm/.xls/.csv) sumber.
@@ -30,7 +33,7 @@ class ExcelToPdfCard(ctk.CTkFrame):
         # LibreOffice dipakai utama jika tersedia; fallback Python memakai openpyxl + reportlab.
         ctk.CTkLabel(
             self,
-            text="Prioritas: LibreOffice → fallback tabel Python otomatis.",
+            text="Siap mengonversi Excel menjadi PDF.",
             text_color="gray75",
         ).grid(row=1, column=0, columnspan=2, padx=18, pady=(0, 14), sticky="w")
 
@@ -47,7 +50,7 @@ class ExcelToPdfCard(ctk.CTkFrame):
         )
         self.file_label.grid(row=3, column=0, columnspan=2, padx=18, pady=(0, 10), sticky="w")
 
-        ctk.CTkLabel(self, text="Ukuran Kertas (Fallback)").grid(
+        ctk.CTkLabel(self, text="Ukuran Kertas").grid(
             row=4, column=0, columnspan=2, padx=18, sticky="w"
         )
         # Ukuran kertas dipakai saat jalur fallback Python merender tabel ke PDF.
@@ -56,7 +59,13 @@ class ExcelToPdfCard(ctk.CTkFrame):
         self.page_size_menu.set("A4")
         self.page_size_menu.grid(row=5, column=0, columnspan=2, sticky="ew", padx=18, pady=(4, 14))
 
-        self.status_label = ctk.CTkLabel(self, text="Siap dikonversi.", text_color="gray70")
+        self.status_label = ctk.CTkLabel(
+            self,
+            text="Siap dikonversi.",
+            text_color="gray70",
+            wraplength=700,
+            justify="left",
+        )
         self.status_label.grid(row=6, column=0, columnspan=2, padx=18, pady=(0, 16), sticky="w")
 
         convert_btn = ctk.CTkButton(self, text="Konversi ke PDF...", height=40, command=self._on_convert)
@@ -86,7 +95,7 @@ class ExcelToPdfCard(ctk.CTkFrame):
 
     def _on_convert(self) -> None:
         if self._source is None:
-            messagebox.showwarning("Belum Ada File", "Pilih file Excel terlebih dahulu.")
+            show_warning("Belum Ada File", "Pilih file Excel terlebih dahulu.", self)
             return
         out_path = filedialog.asksaveasfilename(
             title="Simpan PDF dari Excel",
@@ -101,7 +110,7 @@ class ExcelToPdfCard(ctk.CTkFrame):
             self._last_dir = saved.parent
             self.open_btn.configure(state="normal")
             self.status_label.configure(text=f"Selesai: {saved.name}")
-            messagebox.showinfo("Berhasil", f"PDF tersimpan di:\n{saved}")
+            show_info("Berhasil", f"PDF tersimpan di:\n{saved}", self)
         except Exception as exc:
             self.status_label.configure(text="Gagal mengonversi Excel ke PDF.")
-            messagebox.showerror("Gagal Konversi Excel", str(exc))
+            show_error("Gagal Konversi Excel", "File belum dapat dikonversi. Coba file Excel atau lokasi lain.", self)

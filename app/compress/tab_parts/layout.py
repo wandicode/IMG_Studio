@@ -1,8 +1,10 @@
 # File: app/compress/tab_parts/layout.py
 from __future__ import annotations
+"""Pembangun layout panel alur kompresi dan ringkasan hasil."""
 
 import tkinter as tk
 import customtkinter as ctk
+from app.ui.theme_orange import CARD_BG, HAIRLINE_BORDER, SHELL_BG
 
 from app.compress.ops import CATEGORIES
 
@@ -11,12 +13,19 @@ class CompressTabLayoutMixin:
     """Mixin pembangunan tata letak UI kiri (kontrol) dan kanan (info + loading)."""
 
     def _build_layout(self) -> None:
+        """Susun panel jenis file/target dan panel ringkasan sebagai kartu terpisah."""
         # Bagi layar menjadi dua kolom simetris agar alur kontrol dan hasil mudah dipindai.
         self.grid_columnconfigure(0, weight=1, uniform="compress_cols")
         self.grid_columnconfigure(1, weight=1, uniform="compress_cols")
         self.grid_rowconfigure(0, weight=1)
 
-        left = ctk.CTkFrame(self, corner_radius=12)
+        left = ctk.CTkFrame(
+            self,
+            corner_radius=12,
+            fg_color=CARD_BG,
+            border_width=1,
+            border_color=HAIRLINE_BORDER,
+        )
         left.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=8)
 
         ctk.CTkLabel(
@@ -87,10 +96,10 @@ class CompressTabLayoutMixin:
         # Garis pendek pembatas zona Aman vs Agresif di bawah slider.
         self.safe_tick_canvas = tk.Canvas(
             left,
-            height=18,
+            height=30,
             highlightthickness=0,
             bd=0,
-            bg="#2b2b2b",
+            bg=CARD_BG,
         )
         self.safe_tick_canvas.pack(fill="x", padx=16, pady=(0, 4))
         self.safe_tick_canvas.bind("<Configure>", self._on_tick_configure)
@@ -119,7 +128,7 @@ class CompressTabLayoutMixin:
         self.docx_fallback_var = ctk.BooleanVar(value=False)
         self.docx_fallback_chk = ctk.CTkCheckBox(
             left,
-            text="Izinkan fallback DOCX → PDF jika target sangat kecil",
+            text="Gunakan format PDF bila target DOCX terlalu kecil",
             variable=self.docx_fallback_var,
         )
 
@@ -131,7 +140,13 @@ class CompressTabLayoutMixin:
         )
         self.compress_btn.pack(fill="x", padx=16, pady=(0, 16))
 
-        self.right = ctk.CTkScrollableFrame(self, corner_radius=12)
+        self.right = ctk.CTkScrollableFrame(
+            self,
+            corner_radius=12,
+            fg_color=CARD_BG,
+            border_width=1,
+            border_color=HAIRLINE_BORDER,
+        )
         self.right.grid(row=0, column=1, sticky="nsew", padx=(8, 0), pady=8)
         self.right.bind("<Configure>", self._on_right_configure)
 
@@ -151,6 +166,14 @@ class CompressTabLayoutMixin:
         )
         self.meta_label.pack(fill="x", padx=16, pady=(0, 12), anchor="w")
 
+        self.empty_result_label = ctk.CTkLabel(
+            self.right,
+            text="◇\nBelum ada proses kompresi\nPilih file untuk melihat ringkasan",
+            text_color="gray70",
+            justify="center",
+        )
+        self.empty_result_label.pack(padx=16, pady=(24, 16))
+
         # Indikator loading visual di area Info Batas & Hasil Kompres (disembunyikan saat idle).
         self.loading_frame = ctk.CTkFrame(
             self.right,
@@ -163,7 +186,7 @@ class CompressTabLayoutMixin:
             anchor="w",
             justify="left",
             wraplength=300,
-            text_color=("#b45309", "#fbbf24"),
+            text_color=("#FDBA74", "#FDBA74"),
         )
         self.loading_status_label.pack(fill="x", padx=12, pady=(10, 6), anchor="w")
 
