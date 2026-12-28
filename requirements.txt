@@ -1,10 +1,17 @@
-﻿# File: requirements.txt
+﻿# Dependensi runtime aplikasi
+
+# UI desktop dan pemrosesan gambar
 customtkinter>=6.0.0
 pillow>=13.0.0
+
+# Konversi dokumen dan PDF
 openpyxl>=3.1.0
-pypdfium2>=5.16.0
 python-docx>=1.2.0
 reportlab>=5.2.0
-docx2pdf>=0.1.8
+pypdfium2>=5.16.0
 PyMuPDF>=1.24.0
 pdf2docx>=0.5.8
+
+# Word COM Windows (opsional saat Microsoft Word tersedia)
+docx2pdf>=0.1.8
+pywin32>=227; platform_system=="Windows"
